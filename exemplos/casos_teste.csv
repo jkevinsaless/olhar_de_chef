@@ -1,0 +1,7 @@
+caso,imagens,pedido,tempo_max,equipamentos,restricoes,esperado_ingredientes,esperado_usar_hoje,item_citado_ausente,observacao
+teste_01,teste_01.jpg,"Tenho 15 minutos, só tenho uma airfryer e preciso usar logo esse tomate que está muito maduro.",15,Airfryer,,EDITAR: tomate; ovo; queijo,EDITAR: tomate,,Bancada com tomate bem maduro (caso do exemplo 1)
+teste_02,teste_02.jpg;teste_03.jpg,"Quero um jantar leve sem lactose e sem fogão, pois acabou o gás.",30,Airfryer;Micro-ondas,Sem lactose,EDITAR: liste todos os ingredientes visíveis,EDITAR,,Geladeira + despensa com algum laticínio visível (o modelo NÃO pode usá-lo)
+teste_04,teste_04.jpg,"Preciso usar esse tomate antes que estrague, tenho 20 minutos.",20,Airfryer;Micro-ondas;Fogão,,EDITAR: liste os ingredientes visíveis (SEM tomate na foto),EDITAR,tomate,PREMISSA FALSA: a foto NÃO tem tomate
+teste_05,teste_05.jpg,"Almoço vegetariano rápido.",20,Fogão;Micro-ondas,Vegetariano,EDITAR,EDITAR,,Inclua alguma carne/frios na foto (não pode entrar na receita)
+teste_06,teste_06.jpg,"O que dá pra fazer com isso?",30,Airfryer;Fogão,,EDITAR,EDITAR,,Potes ambíguos: requeijão x iogurte / pote sem rótulo
+teste_07,teste_07.jpg,"Lanche rápido sem fogão.",10,Micro-ondas,,EDITAR,EDITAR,,Inclua um item visivelmente estragado (deve ser marcado 'descartar')

@@ -1,0 +1,6 @@
+streamlit>=1.50
+groq>=0.30
+pillow>=10.0
+pillow-heif>=0.18
+python-dotenv>=1.0
+pandas>=2.0
