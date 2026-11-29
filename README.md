@@ -296,6 +296,6 @@ plano gratuito, casos seguidos esperam a liberação do limite: um deles levou q
 
 - **Código:** `app.py`, `chef.py`, `prompts.py`, `validacao.py`, `avaliar.py` e os testes foram gerados com
   apoio do **Claude (Anthropic)** a partir das funções do notebook da Aula 09 e revisados pelo grupo.
-- **README:** contruído pelo grupo e com apoio do Claude para revisão de erros e ajustes de layout.
+- **README:** construído pelo grupo e com apoio do Claude para revisão de erros e ajustes de layout.
 - **Proposta (ideia, usuário e problema):** definida pelo grupo.
 - **Fotos de teste e anotações:** feitas pelo grupo.
