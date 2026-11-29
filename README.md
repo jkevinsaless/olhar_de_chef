@@ -118,7 +118,7 @@ O prompt completo está em `prompts.py` e aparece na tela do app ("Mostrar promp
 - justificar o estado de cada ingrediente com evidência visual;
 - ser honesto em `restricoes_atendidas`.
 
-## 6. Validação por regras (o diferencial)
+## 6. Validação por regras
 
 Depois da resposta do VLM, `validacao.py` confere, **sem IA**, se **cada uma das 3 receitas** respeita o pedido:
 
@@ -228,7 +228,7 @@ quantas das 3 receitas fazem sentido na cozinha.
 
 ## 10. Erros reais e limitações
 
-### Erro 1: o requeijão nunca foi reconhecido, e o modelo errou com confiança
+### Erro 1: o requeijão não foi reconhecido
 
 O pote de requeijão "Poços de Caldas" (tampa vermelha, foto 2) recebeu **um nome diferente a cada execução**:
 "Pão de Canela", "Pó de Caça (Pote vermelho)", "Pó de Canela" e, no app, **"pó de cacau"**, com estado
@@ -238,7 +238,7 @@ numa restrição alimentar (requeijão tem lactose; "pó de cacau", não).
 
 ![Requeijão identificado como "pó de cacau"](docs/prints/erro_ingredientes.jpeg)
 
-### Erro 2: a alucinação passa para a receita, e a validação aprova
+### Erro 2: a alucinação passa para a receita e a validação aprova
 
 Como o "pó de cacau" entrou na lista de ingredientes detectados, a receita **"Pão de Banana com Cacau na
 Airfryer" foi aprovada ✅**. A validação confere se cada ingrediente da receita foi *detectado*, mas não tem
@@ -281,7 +281,7 @@ plano gratuito, casos seguidos esperam a liberação do limite: um deles levou q
   algo. Mitigação: prompt de sistema que permite discordar + checagem de ingredientes na validação.
 - **Contagem e quantidades instáveis** entre execuções (Aula 09, Q3.4). A receita usa quantidades aproximadas.
 - **Potes e embalagens:** o modelo pode ler errado o rótulo e deixar passar um laticínio (aconteceu com o
-  requeijão, ver Erro 1). A validação só enxerga o *nome* que o modelo deu ao item.
+  requeijão, Erro 1). A validação só enxerga o *nome* que o modelo deu ao item.
 - **Não serve para alergias graves:** o app pode errar e não lê rótulos completos. O aviso aparece na tela.
 - **Listas de termos da validação** são finitas (ex.: um ingrediente com lactose que não está na lista passa).
 - **Custo e limite de taxa:** cada imagem custa ~2.048 tokens e o plano gratuito permite 8 mil tokens/min.
@@ -294,7 +294,6 @@ plano gratuito, casos seguidos esperam a liberação do limite: um deles levou q
 
 ## 11. Declaração de uso de IA
 
-Conforme as regras da Prática 4:
 - **Código:** `app.py`, `chef.py`, `prompts.py`, `validacao.py`, `avaliar.py` e os testes foram gerados com
   apoio do **Claude (Anthropic)** a partir das funções do notebook da Aula 09 e revisados pelo grupo.
 - **README:** contruído pelo grupo e com apoio do Claude para revisão de erros e ajustes de layout.
