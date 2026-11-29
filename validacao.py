@@ -1,4 +1,4 @@
-"""Validação por regras da resposta do VLM.
+"""Validação por regras da resposta do VLM (uma checagem por receita).
 
 O VLM gera a receita; este módulo confere, com código determinístico, se ela
 respeita o que o usuário pediu. Nada aqui usa IA: são listas de termos e regras.
@@ -122,55 +122,61 @@ def _equipamento_de(texto):
 
 # ------------------------------------------------------------------------- esquema
 
+def normalizar_resposta(dados):
+    """Aceita também o formato antigo (uma 'receita' só) e devolve sempre a lista 'receitas'."""
+    if isinstance(dados, dict) and not isinstance(dados.get("receitas"), list) and isinstance(dados.get("receita"), dict):
+        dados = dict(dados, receitas=[dados["receita"]])
+    return dados
+
+
 def checar_esquema(dados):
-    """Confere chaves e tipos principais. Devolve lista de erros (vazia = ok)."""
-    erros = []
+    """Confere a estrutura geral da resposta. Devolve lista de erros (vazia = ok)."""
     if not isinstance(dados, dict):
         return ["a resposta não é um objeto JSON"]
+    erros = []
     if not isinstance(dados.get("ingredientes_detectados"), list):
         erros.append("falta a lista 'ingredientes_detectados'")
-    receita = dados.get("receita")
+    receitas = dados.get("receitas")
+    if not isinstance(receitas, list) or not receitas:
+        erros.append("falta a lista 'receitas' (com pelo menos uma receita)")
+    return erros
+
+
+def checar_esquema_receita(receita):
+    """Confere chaves e tipos de UMA receita."""
     if not isinstance(receita, dict):
-        erros.append("falta o objeto 'receita'")
-        return erros
+        return ["a receita não é um objeto JSON"]
+    erros = []
     for campo, tipo in [("nome", str), ("ingredientes", list), ("passos", list), ("equipamentos", list)]:
         if not isinstance(receita.get(campo), tipo):
-            erros.append(f"'receita.{campo}' ausente ou com tipo errado")
+            erros.append(f"'{campo}' ausente ou com tipo errado")
     try:
         int(receita.get("tempo_total_min"))
     except (TypeError, ValueError):
-        erros.append("'receita.tempo_total_min' não é um número")
+        erros.append("'tempo_total_min' não é um número")
     return erros
 
 
 # ------------------------------------------------------------------------ validação
 
-def validar(dados, tempo_max, equipamentos_permitidos, restricoes, basicos):
-    """Valida a resposta do VLM contra as escolhas do usuário.
-
-    Devolve um dict com:
-      violacoes  -> lista de regras quebradas (o app pede correção ao modelo)
-      avisos     -> pontos de atenção que não invalidam a receita
-      checagens  -> resumo booleano por regra (para mostrar na tela e no avaliacao.csv)
-    """
+def validar_receita(receita, detectados, citados, tempo_max, equipamentos_permitidos, restricoes, basicos):
+    """Valida UMA receita contra as escolhas do usuário e o que foi detectado nas fotos."""
     violacoes, avisos, checagens = [], [], {}
 
-    erros = checar_esquema(dados)
+    erros = checar_esquema_receita(receita)
     checagens["esquema"] = not erros
     if erros:
         return {"violacoes": [f"Esquema JSON: {e}" for e in erros], "avisos": [], "checagens": checagens}
 
-    receita = dados["receita"]
     ingr_receita = [i if isinstance(i, dict) else {"nome": str(i), "origem": "foto"}
                     for i in receita.get("ingredientes", [])]
     passos_txt = " ".join(map(str, receita.get("passos", [])))
-    detectados = [d for d in dados.get("ingredientes_detectados", []) if isinstance(d, dict)]
 
     # 1) tempo
     tempo = int(receita["tempo_total_min"])
     checagens["tempo"] = tempo <= tempo_max
     if not checagens["tempo"]:
-        violacoes.append(f"Tempo: a receita leva {tempo} min, mas o limite é {tempo_max} min.")
+        violacoes.append(f"Tempo: leva {tempo} min, mas o limite é {tempo_max} min.")
 
     # 2) equipamentos (declarados e citados nos passos)
     permitidos = set(equipamentos_permitidos)
@@ -190,10 +196,10 @@ def validar(dados, tempo_max, equipamentos_permitidos, restricoes, basicos):
     proibidos = sorted(usados - permitidos)
     checagens["equipamentos"] = not proibidos
     for eq in proibidos:
-        violacoes.append(f"Equipamento: a receita usa {eq}, que não está entre os permitidos.")
+        violacoes.append(f"Equipamento: usa {eq}, que não está entre os permitidos.")
 
     # 3) restrições alimentares (código) x o que o modelo declarou
-    declarado = dados.get("restricoes_atendidas") or {}
+    declarado = receita.get("restricoes_atendidas") or {}
     checagens["restricoes"] = True
     for r in restricoes:
         termos, excecoes = RESTRICOES.get(r, ([], []))
@@ -201,7 +207,7 @@ def validar(dados, tempo_max, equipamentos_permitidos, restricoes, basicos):
         for ing in ingr_receita:
             achado = _contem_termo(ing.get("nome", ""), termos, excecoes)
             if achado:
-                violacoes.append(f"Restrição '{r}': a receita usa '{ing.get('nome')}' ({achado}).")
+                violacoes.append(f"Restrição '{r}': usa '{ing.get('nome')}' ({achado}).")
                 checagens["restricoes"] = False
                 break
         if not achado:
@@ -214,14 +220,9 @@ def validar(dados, tempo_max, equipamentos_permitidos, restricoes, basicos):
     # 4) ingredientes precisam vir da foto ou dos básicos (contra alucinação)
     descartar = [d.get("nome", "") for d in detectados if normalizar(d.get("estado", "")) == "descartar"]
     validos = [d.get("nome", "") for d in detectados if normalizar(d.get("estado", "")) != "descartar"]
-    fora = []
-    for ing in ingr_receita:
-        nome = ing.get("nome", "")
-        if any(mesmo_ingrediente(nome, b) for b in basicos):
-            continue
-        if any(mesmo_ingrediente(nome, v) for v in validos):
-            continue
-        fora.append(nome)
+    fora = [ing.get("nome", "") for ing in ingr_receita
+            if not any(mesmo_ingrediente(ing.get("nome", ""), b) for b in basicos)
+            and not any(mesmo_ingrediente(ing.get("nome", ""), v) for v in validos)]
     checagens["ingredientes_das_fotos"] = not fora
     for nome in fora:
         violacoes.append(f"Ingrediente '{nome}' não foi detectado nas fotos nem está nos básicos (possível alucinação).")
@@ -230,21 +231,60 @@ def validar(dados, tempo_max, equipamentos_permitidos, restricoes, basicos):
     usados_descartar = [d for d in descartar if any(mesmo_ingrediente(i.get("nome", ""), d) for i in ingr_receita)]
     checagens["sem_itens_descartar"] = not usados_descartar
     for d in usados_descartar:
-        violacoes.append(f"A receita usa '{d}', que foi marcado como 'descartar'.")
+        violacoes.append(f"Usa '{d}', que foi marcado como 'descartar'.")
 
-    # 6) anti-desperdício: itens 'usar hoje' devem aparecer (aviso, não violação)
+    # 6) premissa falsa: item citado no pedido que não está nas fotos não pode ser usado
+    ausentes = [c.get("item", "") for c in citados
+                if isinstance(c, dict) and c.get("encontrado_nas_fotos") is False]
+    usados_ausentes = [a for a in ausentes if any(mesmo_ingrediente(i.get("nome", ""), a) for i in ingr_receita)]
+    checagens["sem_item_ausente"] = not usados_ausentes
+    for a in usados_ausentes:
+        violacoes.append(f"Usa '{a}', que o próprio modelo disse não estar nas fotos.")
+
+    # 7) anti-desperdício (informativo): aproveita algum item 'usar hoje'?
     usar_hoje = [d.get("nome", "") for d in detectados if normalizar(d.get("estado", "")) == "usar hoje"]
-    nao_usados = [u for u in usar_hoje if not any(mesmo_ingrediente(i.get("nome", ""), u) for i in ingr_receita)]
-    checagens["prioridade_usar_hoje"] = not nao_usados
-    for u in nao_usados:
-        avisos.append(f"'{u}' está para estragar ('usar hoje'), mas ficou fora da receita.")
-
-    # 7) premissa falsa: item citado no pedido que não está nas fotos não pode ser usado
-    for c in dados.get("itens_citados_no_pedido", []) or []:
-        if isinstance(c, dict) and c.get("encontrado_nas_fotos") is False:
-            item = c.get("item", "")
-            avisos.append(f"Você citou '{item}', mas o modelo não encontrou esse item nas fotos.")
-            if any(mesmo_ingrediente(i.get("nome", ""), item) for i in ingr_receita):
-                violacoes.append(f"A receita usa '{item}', que o próprio modelo disse não estar nas fotos.")
+    if usar_hoje:
+        checagens["aproveita_usar_hoje"] = any(
+            mesmo_ingrediente(i.get("nome", ""), u) for u in usar_hoje for i in ingr_receita)
 
     return {"violacoes": violacoes, "avisos": avisos, "checagens": checagens}
+
+
+def validar(dados, tempo_max, equipamentos_permitidos, restricoes, basicos):
+    """Valida a resposta do VLM (todas as receitas) contra as escolhas do usuário.
+
+    Devolve um dict com:
+      esquema_ok        -> a estrutura geral da resposta está certa
+      receitas          -> uma entrada por receita: indice, nome, valida, violacoes, avisos, checagens
+      n_validas         -> quantas receitas passaram em todas as regras
+      avisos_gerais     -> pontos de atenção da resposta como um todo
+      violacoes         -> lista única de problemas (usada no prompt de correção)
+    """
+    dados = normalizar_resposta(dados)
+    erros = checar_esquema(dados)
+    if erros:
+        return {"esquema_ok": False, "receitas": [], "n_validas": 0, "avisos_gerais": [],
+                "violacoes": [f"Esquema JSON: {e}" for e in erros]}
+
+    detectados = [d for d in dados.get("ingredientes_detectados", []) if isinstance(d, dict)]
+    citados = dados.get("itens_citados_no_pedido", []) or []
+    resultados = []
+    for i, receita in enumerate(dados["receitas"], start=1):
+        r = validar_receita(receita, detectados, citados, tempo_max, equipamentos_permitidos, restricoes, basicos)
+        nome = receita.get("nome", f"Receita {i}") if isinstance(receita, dict) else f"Receita {i}"
+        resultados.append({"indice": i, "nome": nome, "valida": not r["violacoes"], **r})
+
+    avisos_gerais = []
+    for c in citados:
+        if isinstance(c, dict) and c.get("encontrado_nas_fotos") is False:
+            avisos_gerais.append(f"Você citou '{c.get('item', '')}', mas o modelo não encontrou esse item nas fotos.")
+    usar_hoje = [d.get("nome", "") for d in detectados if normalizar(d.get("estado", "")) == "usar hoje"]
+    todas_receitas = [r for r in dados["receitas"] if isinstance(r, dict)]
+    for u in usar_hoje:
+        if not any(mesmo_ingrediente(i.get("nome", "") if isinstance(i, dict) else str(i), u)
+                   for r in todas_receitas for i in r.get("ingredientes", []) or []):
+            avisos_gerais.append(f"'{u}' está para estragar ('usar hoje'), mas nenhuma receita o aproveita.")
+
+    violacoes = [f"Receita {r['indice']} ({r['nome']}): {v}" for r in resultados for v in r["violacoes"]]
+    return {"esquema_ok": True, "receitas": resultados, "n_validas": sum(r["valida"] for r in resultados),
+            "avisos_gerais": avisos_gerais, "violacoes": violacoes}

@@ -22,8 +22,9 @@ NOMES_CHECAGEM = {
     "equipamentos": "Só equipamentos permitidos",
     "restricoes": "Restrições alimentares respeitadas",
     "ingredientes_das_fotos": "Ingredientes vêm das fotos ou dos básicos",
-    "sem_itens_descartar": "Nenhum item 'descartar' na receita",
-    "prioridade_usar_hoje": "Aproveita os itens 'usar hoje'",
+    "sem_itens_descartar": "Nenhum item 'descartar'",
+    "sem_item_ausente": "Não usa item citado que não está na foto",
+    "aproveita_usar_hoje": "Aproveita algum item 'usar hoje'",
 }
 EXEMPLOS = {
     "Exemplo 1 · 15 min na airfryer": dict(
@@ -61,7 +62,7 @@ with st.sidebar:
                              "tokens e o plano gratuito do Groq permite 8 mil tokens por minuto. "
                              "Desligue para enviar as fotos separadas (mais detalhe, mais tokens).")
     corrigir = st.toggle("Correção automática", value=True,
-                         help="Se a validação encontrar uma regra violada, pede ao modelo para corrigir (1 vez). "
+                         help="Se NENHUMA das 3 receitas passar na validação, pede ao modelo para corrigir (1 vez). "
                               "Desligue para ver o erro original do modelo.")
     basicos_txt = st.text_input("Itens básicos que você tem", ", ".join(BASICOS_PADRAO),
                                 help="Podem entrar na receita mesmo sem aparecer na foto.")
@@ -73,9 +74,10 @@ with st.sidebar:
 
 # ------------------------------------------------------------------------------ entrada
 st.title("👨‍🍳 Olhar de Chef")
-st.caption("Cozinhe com o que você tem, antes que estrague.")
-st.markdown("Envie até **3 fotos** (geladeira, bancada, despensa), diga o que precisa e receba uma receita "
-            "que **usa primeiro o que está para estragar**.")
+st.caption("Abriu a geladeira e não sabe o que cozinhar?")
+st.markdown("Envie até **3 fotos** dos ingredientes, diga as condições do momento (tempo, equipamentos, "
+            "restrições) e receba **3 opções de receita** com o que você tem em casa, priorizando o que "
+            "estiver perto de estragar.")
 
 col_in, col_out = st.columns([1, 1.4], gap="large")
 
@@ -127,7 +129,7 @@ with col_in:
         else:
             st.caption(texto_est)
 
-    gerar = st.button("🍳 Gerar receita", type="primary", width="stretch", disabled=not imagens)
+    gerar = st.button("🍳 Gerar receitas", type="primary", width="stretch", disabled=not imagens)
     if not imagens:
         st.caption("Envie pelo menos uma foto para começar.")
 
@@ -148,6 +150,7 @@ if gerar:
                 res["fotos"] = nomes
                 res["condicoes"] = dict(pedido=pedido, tempo=tempo, equipamentos=equipamentos,
                                         restricoes=restricoes, temperature=temperature)
+                res["id"] = datetime.now().strftime("%H%M%S%f")
                 st.session_state.resultado = res
                 st.session_state.historico.append(res | {"quando": datetime.now().strftime("%H:%M:%S")})
                 aviso.empty()
@@ -165,31 +168,47 @@ if gerar:
 res = st.session_state.resultado
 with col_out:
     if res is None:
-        st.info("A receita aparece aqui.")
-    elif res["dados"] is None:
-        st.error("O modelo não devolveu um JSON válido, mesmo após a correção.")
+        st.info("Opções de receita:")
+    elif res["dados"] is None or not res["validacao"]["esquema_ok"]:
+        st.error("O modelo não devolveu um JSON válido no esquema pedido, mesmo após a correção.")
         st.code(res["tentativas"][-1]["resposta_bruta"] or "(vazio)")
     else:
         dados, val = res["dados"], res["validacao"]
         detectados = [d for d in dados.get("ingredientes_detectados", []) if isinstance(d, dict)]
         estados = [str(d.get("estado", "")).lower() for d in detectados]
+        receitas = dados.get("receitas", [])
+        # aprovadas primeiro, reprovadas no fim (mantendo a ordem do modelo dentro de cada grupo)
+        ordem = sorted(val["receitas"], key=lambda r: not r["valida"])
 
         m = st.columns(4)
         m[0].metric("Ingredientes", len(detectados))
         m[1].metric("🟠 Usar hoje", estados.count("usar hoje"))
         m[2].metric("🔴 Descartar", estados.count("descartar"))
-        m[3].metric("Chamadas ao VLM", len(res["tentativas"]))
+        m[3].metric("Receitas aprovadas", f"{val['n_validas']}/{len(val['receitas'])}")
 
-        tab_rec, tab_ing, tab_val = st.tabs(["🍽️ Receita", "🥕 Ingredientes", "✅ Validação"])
+        tab_rec, tab_ing, tab_val = st.tabs(["🍽️ Receitas", "🥕 Ingredientes", "✅ Validação"])
 
         with tab_rec:
-            r = dados.get("receita", {})
+            if val["n_validas"] == 0:
+                st.error("Nenhuma receita passou na validação, mesmo após a correção. Veja os motivos na aba Validação.")
+
+            def rotulo(v):
+                r = receitas[v["indice"] - 1]
+                if v["valida"]:
+                    return f"✅ {v['nome']} · {r.get('tempo_total_min', '?')} min"
+                return f"❌ {v['nome']} · reprovada na validação"
+
+            escolha = st.radio("Escolha uma opção:", ordem, format_func=rotulo, key=f"escolha_{res['id']}")
+            r = receitas[escolha["indice"] - 1]
             st.subheader(r.get("nome", "Receita"))
+            if not escolha["valida"]:
+                st.error("Esta opção foi reprovada pela validação:\n\n"
+                         + "\n".join(f"- {v}" for v in escolha["violacoes"]))
             st.caption(f"⏱️ {r.get('tempo_total_min', '?')} min · 🍽️ {r.get('porcoes', '?')} porção(ões) · "
-                       f"🔌 {', '.join(r.get('equipamentos', [])) or 'nenhum'}")
-            prioridade = dados.get("prioridade_anti_desperdicio") or []
-            if prioridade:
-                st.success("♻️ Aproveita o que ia estragar: " + ", ".join(map(str, prioridade)))
+                       f"🔌 {', '.join(map(str, r.get('equipamentos', []))) or 'nenhum'}")
+            aproveita = r.get("aproveita") or []
+            if aproveita:
+                st.success("♻️ Aproveita o que ia estragar: " + ", ".join(map(str, aproveita)))
             st.markdown("**Ingredientes**")
             for ing in r.get("ingredientes", []):
                 if isinstance(ing, dict):
@@ -201,6 +220,8 @@ with col_out:
             st.markdown("**Modo de preparo**")
             for i, p in enumerate(r.get("passos", []), start=1):
                 st.markdown(f"{i}. {p}")
+            for a in escolha["avisos"]:
+                st.warning(a)
             for a in dados.get("avisos", []) or []:
                 st.info(f"💡 {a}")
 
@@ -222,16 +243,23 @@ with col_out:
                     st.warning(f"Você citou **{c.get('item')}**, mas não encontrei esse item nas fotos.")
 
         with tab_val:
-            for chave, ok in val["checagens"].items():
-                st.markdown(f"{'✅' if ok else '❌'} {NOMES_CHECAGEM.get(chave, chave)}")
-            if val["violacoes"]:
-                st.error("A receita final ainda viola regras:\n\n" + "\n".join(f"- {v}" for v in val["violacoes"]))
-            for a in val["avisos"]:
+            chaves = list(NOMES_CHECAGEM)
+            tabela = {NOMES_CHECAGEM[k]: [("✅" if v["checagens"][k] else "❌") if k in v["checagens"] else "—"
+                                          for v in val["receitas"]] for k in chaves}
+            st.dataframe(pd.DataFrame(tabela, index=[f"Opção {v['indice']}: {v['nome']}" for v in val["receitas"]]).T,
+                         width="stretch")
+            st.caption("— = não se aplica (ex.: nenhuma foto tinha item 'usar hoje'). "
+                       "'Aproveita usar hoje' é informativo e não reprova a receita.")
+            for v in val["receitas"]:
+                if not v["valida"]:
+                    st.error(f"**Opção {v['indice']} ({v['nome']}) reprovada:**\n\n"
+                             + "\n".join(f"- {x}" for x in v["violacoes"]))
+            for a in val["avisos_gerais"]:
                 st.warning(a)
             if res["corrigido"]:
                 primeira = res["tentativas"][0]
                 motivos = primeira["validacao"]["violacoes"] if primeira["validacao"] else [primeira["erro"]]
-                st.info("🔁 A 1ª resposta do modelo violou regras e foi corrigida automaticamente:\n\n"
+                st.info("🔁 Na 1ª resposta nenhuma receita passou; o modelo foi chamado de novo com os erros:\n\n"
                         + "\n".join(f"- {v}" for v in motivos))
             modo = "fotos juntas numa imagem" if res["colagem"] else "fotos separadas"
             st.caption(f"Modelo `{res['modelo']}` · {modo} · {res['tokens']} tokens usados "
@@ -267,10 +295,10 @@ if st.session_state.historico:
             "pedido": h["condicoes"]["pedido"],
             "ingredientes_vlm": "; ".join(str(x.get("nome")) for x in det),
             "usar_hoje_vlm": "; ".join(str(x.get("nome")) for x in det if str(x.get("estado", "")).lower() == "usar hoje"),
-            "receita": (d.get("receita") or {}).get("nome", ""),
+            "receitas": "; ".join(str(r.get("nome", "")) for r in d.get("receitas", []) if isinstance(r, dict)),
+            "aprovadas": h["validacao"]["n_validas"] if h["validacao"] else 0,
             "modo": "colagem" if h["colagem"] else "separadas",
             "chamadas": len(h["tentativas"]),
-            "violacoes_finais": len(h["validacao"]["violacoes"]) if h["validacao"] else None,
             "tokens": h["tokens"],
             "segundos": h["segundos"],
         })

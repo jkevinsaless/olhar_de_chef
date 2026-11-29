@@ -1,7 +1,8 @@
 """Pipeline do Olhar de Chef (usado pelo app e pelo script de avaliação).
 
 imagens -> (colagem) + condições -> prompt -> VLM (json_mode) -> extrair_json -> validação por regras
--> se violar alguma regra, pede correção ao modelo (no máximo 1 vez) -> resultado
+-> cada uma das 3 receitas recebe ✅ ou ❌; só pede correção ao modelo (no máximo 1 vez)
+   se o JSON vier quebrado ou se NENHUMA receita passar -> resultado
 """
 
 import json
@@ -9,10 +10,10 @@ import time
 
 import vlm_client as vlm
 from prompts import SISTEMA, montar_correcao, montar_prompt
-from validacao import validar
+from validacao import normalizar_resposta, validar
 
 BASICOS_PADRAO = ["sal", "pimenta-do-reino", "azeite", "óleo", "água"]
-MAX_TOKENS_RESPOSTA = 1100  # receita em JSON cabe com folga; menos tokens = menos espera no plano gratuito
+MAX_TOKENS_RESPOSTA = 2200  # 3 receitas em JSON cabem com folga; menos tokens = menos espera no plano gratuito
 
 
 def preparar(imagens, pedido, tempo_max, equipamentos, restricoes, basicos=None, colagem=True,
@@ -48,15 +49,18 @@ def gerar_receita(imagens, pedido, tempo_max, equipamentos, restricoes, basicos=
         if vlm.ULTIMO_USO is not None:
             tokens += getattr(vlm.ULTIMO_USO, "total_tokens", 0) or 0
         try:
-            dados = vlm.extrair_json(texto)
+            dados = normalizar_resposta(vlm.extrair_json(texto))
             registro["dados"] = dados
-            registro["validacao"] = validar(dados, tempo_max, equipamentos, restricoes, basicos)
-            violacoes = registro["validacao"]["violacoes"]
+            val = validar(dados, tempo_max, equipamentos, restricoes, basicos)
+            registro["validacao"] = val
+            precisa_corrigir = not val["esquema_ok"] or val["n_validas"] == 0
+            violacoes = val["violacoes"]
         except (json.JSONDecodeError, ValueError) as e:
             registro["erro"] = f"JSON inválido: {e}"
+            precisa_corrigir = True
             violacoes = ["A resposta não era um JSON válido. Responda apenas com o JSON no esquema pedido."]
         tentativas.append(registro)
-        if not violacoes:
+        if not precisa_corrigir:
             break
         prompt_atual = prompt + montar_correcao(violacoes)
 
@@ -66,7 +70,7 @@ def gerar_receita(imagens, pedido, tempo_max, equipamentos, restricoes, basicos=
         "validacao": final["validacao"],
         "erro": final["erro"],
         "tentativas": tentativas,
-        "corrigido": len(tentativas) > 1 and final["validacao"] is not None and not final["validacao"]["violacoes"],
+        "corrigido": len(tentativas) > 1 and final["validacao"] is not None and final["validacao"]["n_validas"] > 0,
         "sistema": SISTEMA,
         "prompt": prompt,
         "imagens_enviadas": enviadas,
