@@ -45,15 +45,15 @@ equipamento, lactose). Por isso o app **valida** a resposta do modelo com regras
 
 ## 4. Modelo e API
 
-- **Modelo:** `qwen/qwen3.8-27b` via **Groq** (o mesmo `VISION_MODEL` do notebook da Aula 09).
+- **Modelo:** `qwen/qwen3.8-27b` via **Groq** (o mesmo `VISION_MODEL` utilizado em aula).
   Aceita texto + até **3 imagens** por requisição (~2.048 tokens de entrada por imagem) e tem **JSON mode**.
-- **Função base:** `perguntar_vlm`, `img_para_data_url` e `extrair_json`, copiadas do notebook da Aula 09
+- **Função base:** `perguntar_vlm`, `img_para_data_url` e `extrair_json`, reaproveitadas do notebook da Aula 09
   (Parte 3) para `vlm_client.py`. As mudanças estão marcadas com `[P4]` no código.
 - **Parâmetros:** `json_mode=True`, `temperature=0.2` (ajustável na tela), `reasoning_effort="none"`,
   `max_tokens=2200` (3 receitas), nova tentativa automática em `RateLimitError` esperando o tempo do cabeçalho `retry-after`.
 - **Limites do plano gratuito (qwen3.8-27b):** 30 requisições/min, 1 mil/dia, **8 mil tokens/min** e
   200 mil tokens/dia. Como cada imagem custa ~2.048 tokens, 3 fotos separadas + prompt + 3 receitas (~9 mil)
-  não cabem no minuto. Por isso o app **junta as fotos numa colagem** (ver seção 5).
+  não cabem no minuto. Por isso o app **junta as fotos numa colagem** (seção 5).
 - **Chave protegida:** lida de `st.secrets` ou do `.env`; o `.env` está no `.gitignore`.
 
 ## 5. Pipeline
@@ -197,9 +197,6 @@ python avaliar.py --separadas                       # fotos separadas, para comp
 python avaliar.py --so caso_01,caso_04 --saida avaliacao_kevin.csv   # dividir os casos entre as chaves
 python avaliar.py --recalcular avaliacao.csv        # recalcula as métricas de um CSV já gerado (sem API)
 ```
-
-Cada chave gratuita suporta ~200 mil tokens por dia (uns 40 a 50 pedidos). Para rodar tudo, dividimos os
-casos entre as chaves dos integrantes e juntamos os CSVs.
 
 **Acurácia por campo** = acertos ÷ nº de casos avaliados. Rodada de 29/11/2026: 5 casos montados com 3 fotos
 reais, 1 execução por caso, `temperature=0.2` e fotos em colagem.
