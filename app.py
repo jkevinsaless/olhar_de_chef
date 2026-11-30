@@ -89,6 +89,11 @@ CSS = """
 .st-key-bastidores button[aria-checked="true"] {background:#F08A6E !important; border-color:#F08A6E !important;}
 .st-key-bastidores button[aria-checked="true"] p, .st-key-bastidores button[aria-checked="true"] span {color:#1F2A24 !important; font-weight:700;}
 .st-key-bastidores [role="tab"][aria-selected="true"] p {color:#F08A6E;}
+.st-key-bastidores [data-testid="stTooltipIcon"] button {opacity:1 !important; visibility:visible !important;}
+.st-key-bastidores [data-testid="stTooltipIcon"] svg {color:#F08A6E !important; stroke:#F08A6E !important;
+  opacity:1 !important; visibility:visible !important;}
+.oc-bast-vazio {background:#2C3A32; border:1px dashed #3D4E44; border-radius:14px; padding:18px 22px;
+  color:#C9D6CE; font-size:16px;}
 .oc-bast-rotulo {font-size:13px; font-weight:700; letter-spacing:1.5px; color:#F08A6E; margin:6px 0 10px;}
 .oc-meta {display:grid; grid-template-columns:1fr 1fr; gap:14px;}
 .oc-meta div {display:flex; flex-direction:column; gap:2px;}
@@ -475,7 +480,9 @@ def bastidores():
         st.toggle("Correção automática", key="corrigir",
                   help="Se nenhuma das 3 receitas passar na validação, chama o modelo de novo (1 vez).")
         st.segmented_control("Temperatura", list(TEMPERATURAS), key="temperatura",
-                             format_func=lambda t: TEMPERATURAS[t])
+                             format_func=lambda t: TEMPERATURAS[t],
+                             help="Quanto a resposta varia. 0,2 = respostas parecidas a cada execução "
+                                  "(recomendado). 1,0 = mais variação, útil para medir estabilidade.")
         st.caption(f"Modelo: {vlm.VISION_MODEL} (Groq)")
 
         if res is not None:
@@ -495,7 +502,7 @@ def bastidores():
 
     with col_b:
         if res is None:
-            st.info("Faça uma busca para ver aqui o prompt, o JSON e a validação.")
+            st.html('<div class="oc-bast-vazio">Faça uma busca para ver aqui o prompt, o JSON e a validação.</div>')
             return
         t_sis, t_tarefa, t_json = st.tabs(["Prompt de sistema", "Prompt da tarefa", "Resposta JSON"])
         t_sis.code(res["sistema"], language=None, wrap_lines=True)

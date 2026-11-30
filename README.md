@@ -1,4 +1,4 @@
-# 👨‍🍳 Olhar de Chef
+# Olhar de Chef
 
 *Abriu a geladeira e não sabe o que cozinhar?*
 
