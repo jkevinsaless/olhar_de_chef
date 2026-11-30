@@ -50,7 +50,8 @@ equipamento, lactose). Por isso o app **valida** a resposta do modelo com regras
 - **Função base:** `perguntar_vlm`, `img_para_data_url` e `extrair_json`, reaproveitadas do notebook da Aula 09
   (Parte 3) para `vlm_client.py`. As mudanças estão marcadas com `[P4]` no código.
 - **Parâmetros:** `json_mode=True`, `temperature=0.2` (ajustável na tela), `reasoning_effort="none"`,
-  `max_tokens=2200` (3 receitas), nova tentativa automática em `RateLimitError` esperando o tempo do cabeçalho `retry-after`.
+  `max_tokens=2200` (3 receitas), nova tentativa automática em `RateLimitError` esperando o tempo que o Groq informa (`retry-after` ou, na falta
+  dele, `x-ratelimit-reset-tokens`).
 - **Limites do plano gratuito (qwen3.8-27b):** 30 requisições/min, 1 mil/dia, **8 mil tokens/min** e
   200 mil tokens/dia. Como cada imagem custa ~2.048 tokens, 3 fotos separadas + prompt + 3 receitas (~9 mil)
   não cabem no minuto. Por isso o app **junta as fotos numa colagem** (seção 5).
@@ -60,9 +61,9 @@ equipamento, lactose). Por isso o app **valida** a resposta do modelo com regras
 
 ```
 Entrada            Pré-processo            Prompt                 VLM via API           Validação                  Interface
-upload/câmera  →  EXIF + colagem     →  sistema anti-       →  Groq qwen3.8-27b  →  extrair_json +         →  3 opções (✅/❌),
-até 3 fotos       FOTO 1/2/3 +           alucinação + tarefa     json_mode            regras por receita        ingredientes,
-                  base64                 + esquema (prompts.py)  (vlm_client.py)      (validacao.py)            histórico (app.py)
+upload/câmera  →  EXIF + colagem     →  sistema anti-       →  Groq qwen3.8-27b  →  extrair_json +         →  3 opções (aprovada/
+até 3 fotos       FOTO 1/2/3 +           alucinação + tarefa     json_mode            regras por receita        reprovada),
+                  base64                 + esquema (prompts.py)  (vlm_client.py)      (validacao.py)            Bastidores (app.py)
                                                                                       ↺ 1 correção se nenhuma passar
 ```
 
@@ -79,7 +80,7 @@ número da foto no campo `imagem`.
 | 3 fotos separadas | ~9 mil (passa do limite de 8 mil/min) |
 
 O custo da colagem: cada foto chega ao modelo com menos resolução, o que pode piorar a leitura de detalhes
-(rótulos, manchas pequenas). A barra lateral tem a chave **"Juntar fotos numa imagem"** para comparar os dois modos,
+(rótulos, manchas pequenas). A aba **Bastidores** tem a chave **"Juntar fotos numa imagem"** para comparar os dois modos,
 e `avaliar.py --separadas` mede a diferença.
 
 ### Esquema de saída (JSON)
@@ -111,7 +112,7 @@ Estados possíveis de cada ingrediente: 🔴 `descartar` (mofo ou deterioração
 
 ### Prompt de sistema (resumo)
 
-O prompt completo está em `prompts.py` e aparece na tela do app ("Mostrar prompt e JSON bruto"). Pontos principais:
+O prompt completo está em `prompts.py` e aparece na aba **Bastidores** do app. Pontos principais:
 - usar **somente** o que está visível; na dúvida, colocar em `itens_nao_identificados` em vez de adivinhar;
 - **permissão para discordar**: se o pedido cita um ingrediente que não está na foto, dizer isso e não usá-lo
   (técnica da Aula 09, seção 3.7);
@@ -133,13 +134,13 @@ Depois da resposta do VLM, `validacao.py` confere, **sem IA**, se **cada uma das
 | Premissa falsa | item citado e não encontrado não pode ser usado |
 | Anti-desperdício (informativo) | mostra se a receita aproveita algum item `usar hoje`; se nenhuma das 3 aproveitar, gera aviso |
 
-Cada receita recebe um selo: ✅ aprovada ou ❌ reprovada, com o motivo. Na tela, o usuário **escolhe uma das
+Cada receita recebe uma etiqueta: **APROVADA** ou **REPROVADA**, com o motivo. Na tela, o usuário **escolhe uma das
 3 opções**: as aprovadas aparecem primeiro e as reprovadas vão para o fim da lista, sem serem escondidas,
-para deixar visível o erro do modelo. A aba "Validação" mostra uma tabela regra × opção.
+para deixar visível o erro do modelo. A aba **Bastidores** mostra uma tabela regra × opção ("Passou" / "Falhou").
 
 O app só **reenvia o pedido ao modelo (uma vez)** quando **nenhuma** das 3 receitas passa ou quando o JSON
 vem quebrado. Assim, na maior parte dos casos há uma única chamada à API, o que importa no limite de
-8 mil tokens/min. Também é possível **desligar a correção automática** na barra lateral para mostrar o erro
+8 mil tokens/min. Também é possível **desligar a correção automática** na aba Bastidores para mostrar o erro
 "cru" do modelo.
 
 ## 7. Como rodar
@@ -183,6 +184,14 @@ requirements.txt · .env.example · .gitignore
 Escolhemos o **Streamlit** porque ele já traz `file_uploader` (várias fotos) e `camera_input` (foto na hora,
 útil na demo ao vivo), mostra JSON e tabelas sem código extra e roda com um comando. O Chainlit seria melhor
 para conversar sobre a imagem em várias rodadas, mas o nosso caso é um pedido único com uma resposta estruturada.
+
+**Como a interface está organizada** (paleta e fontes iguais às dos slides, sem emojis):
+- **Tela 1, Cozinhar:** fotos e condições lado a lado; tempo, equipamentos e restrições como botões de um clique;
+  estimativa de tokens antes de enviar.
+- **Tela 2, Receitas:** as 3 opções em cartões (APROVADA / REPROVADA com o motivo), a receita escolhida em
+  detalhe e a lista do que o modelo viu nas fotos, com o estado e a evidência de cada item.
+- **Aba Bastidores:** ajustes técnicos (colagem, correção automática, temperatura), a imagem enviada, o prompt,
+  o JSON, a validação regra × receita, o histórico e os downloads.
 
 ## 9. Avaliação com imagens reais
 
@@ -283,7 +292,7 @@ plano gratuito, casos seguidos esperam a liberação do limite: um deles levou q
 - **Listas de termos da validação** são finitas (ex.: um ingrediente com lactose que não está na lista passa).
 - **Custo e limite de taxa:** cada imagem custa ~2.048 tokens e o plano gratuito permite 8 mil tokens/min.
   Pedir 3 receitas em vez de 1 aumenta a resposta (~1,1 mil tokens a mais). Mitigações: colagem das fotos,
-  prompt enxuto, passos curtos, correção só quando nenhuma receita passa, espera pelo `retry-after` com
+  prompt enxuto, passos curtos, correção só quando nenhuma receita passa, espera guiada pelos cabeçalhos do Groq (`retry-after` / `x-ratelimit-reset-tokens`) com
   contagem regressiva e estimativa de tokens na tela antes de enviar.
 - **3 receitas "diferentes" nem sempre são diferentes:** com poucos ingredientes na foto, o modelo tende a
   repetir variações do mesmo prato.
