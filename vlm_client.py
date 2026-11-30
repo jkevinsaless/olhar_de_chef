@@ -4,8 +4,8 @@ Ponto de partida: funções `img_para_data_url`, `perguntar_vlm` e `extrair_json
 do notebook da Aula 09 (Parte 3). Mudanças em relação ao notebook, marcadas com [P4]:
   - a chave vem de st.secrets ou do .env (nunca escrita no código);
   - o cliente é criado sob demanda (o app mostra um erro claro se a chave faltar);
-  - limite de taxa: espera o tempo que o Groq manda no cabeçalho `retry-after` (com contagem
-    regressiva via callback) em vez de 20/40/60s fixos;
+  - limite de taxa: espera o tempo que o Groq informa (`retry-after` ou, na falta dele,
+    `x-ratelimit-reset-tokens`), com contagem regressiva via callback, em vez de 20/40/60s fixos;
   - fotos de celular: corrige a rotação (EXIF) e aceita HEIC (iPhone);
   - `montar_colagem`: junta 2 ou 3 fotos numa imagem só (cada imagem custa ~2.048 tokens e o
     plano gratuito permite 8 mil tokens por minuto).
@@ -142,12 +142,38 @@ def estimar_tokens(n_imagens, texto_prompt, max_tokens):
     return n_imagens * TOKENS_POR_IMAGEM + int(len(texto_prompt) / 3.2) + max_tokens
 
 
-def _segundos_de_espera(erro, tentativa):
-    # [P4] usa o retry-after do Groq; se não vier, espera 20s, 40s, 60s...
+def _duracao_em_segundos(texto):
+    """[P4] Converte durações do Groq ("7.66s", "2m59.5s", "120ms", "1h2m") em segundos."""
+    texto = str(texto).strip().lower()
+    if not texto:
+        return None
     try:
-        valor = erro.response.headers.get("retry-after")
-        if valor:
-            return min(90, int(float(valor)) + 1)
+        return float(texto)  # número puro (formato do retry-after)
+    except ValueError:
+        pass
+    partes = re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", texto)
+    if not partes:
+        return None
+    fator = {"h": 3600, "m": 60, "s": 1, "ms": 0.001}
+    return sum(float(n) * fator[u] for n, u in partes)
+
+
+def _segundos_de_espera(erro, tentativa):
+    """[P4] Quanto esperar depois de um erro de limite (429).
+
+    Ordem: retry-after; senão o maior entre x-ratelimit-reset-tokens e x-ratelimit-reset-requests
+    (o Groq manda esses dois em todas as respostas); senão 20s, 40s, 60s... como último recurso.
+    """
+    try:
+        cab = erro.response.headers
+        espera = _duracao_em_segundos(cab.get("retry-after") or "")
+        if espera is None:
+            resets = [_duracao_em_segundos(cab.get(k) or "")
+                      for k in ("x-ratelimit-reset-tokens", "x-ratelimit-reset-requests")]
+            resets = [r for r in resets if r is not None]
+            espera = max(resets) if resets else None
+        if espera is not None:
+            return max(2, min(90, int(espera) + 2))  # +2s de margem
     except Exception:
         pass
     return 20 * (tentativa + 1)
